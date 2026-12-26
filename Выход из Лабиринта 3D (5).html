@@ -1,0 +1,2487 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Выход из Лабиринта 3D</title>
+    <style>
+        /* Базовый сброс и блокировка выделения */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #060503;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            color: #f4e4b2;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #060503;
+        }
+
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+            touch-action: none;
+        }
+
+        /* VHS / Analog Horror оверлей */
+        .vhs-overlay {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 8;
+            background:
+                repeating-linear-gradient(
+                    to bottom,
+                    rgba(0, 0, 0, 0) 0px,
+                    rgba(0, 0, 0, 0) 2px,
+                    rgba(0, 0, 0, 0.16) 3px,
+                    rgba(0, 0, 0, 0.16) 4px
+                ),
+                radial-gradient(circle at center, rgba(0, 0, 0, 0) 44%, rgba(0, 0, 0, 0.78) 100%);
+        }
+
+        .film-grain {
+            position: absolute;
+            inset: -20%;
+            pointer-events: none;
+            z-index: 9;
+            opacity: 0.055;
+            background-image:
+                radial-gradient(rgba(255, 240, 200, 0.9) 1px, transparent 0),
+                radial-gradient(rgba(0, 0, 0, 0.9) 1px, transparent 0);
+            background-size: 16px 16px;
+            background-position: 0 0, 8px 8px;
+            animation: grainShift 0.25s steps(3) infinite;
+        }
+
+        @keyframes grainShift {
+            0% { transform: translate(0, 0); }
+            33% { transform: translate(-2%, 1%); }
+            66% { transform: translate(1%, -2%); }
+            100% { transform: translate(0, 0); }
+        }
+
+        #danger-pulse {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 10;
+            background: radial-gradient(circle at center, rgba(160, 0, 0, 0) 34%, rgba(200, 12, 12, 0.65) 100%);
+            opacity: 0;
+            mix-blend-mode: screen;
+            transition: opacity 0.1s linear;
+        }
+
+        #glitch-bar {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 6px;
+            top: 30%;
+            pointer-events: none;
+            z-index: 11;
+            opacity: 0;
+            background: linear-gradient(90deg, rgba(255, 40, 40, 0.6), rgba(40, 255, 255, 0.5), rgba(255, 40, 40, 0.6));
+            mix-blend-mode: screen;
+        }
+
+        /* REC и таймкод */
+        .vhs-rec {
+            position: absolute;
+            bottom: 18px;
+            right: 22px;
+            z-index: 12;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 4px;
+            font-family: 'Courier New', monospace;
+            color: rgba(255, 240, 200, 0.88);
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+            pointer-events: none;
+        }
+
+        .rec-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.95rem;
+            font-weight: 700;
+            letter-spacing: 2px;
+        }
+
+        .rec-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #ff3131;
+            box-shadow: 0 0 12px rgba(255, 49, 49, 0.95);
+            animation: blinkRec 1.05s infinite;
+        }
+
+        .rec-time {
+            font-size: 0.76rem;
+            letter-spacing: 1.5px;
+            opacity: 0.82;
+        }
+
+        @keyframes blinkRec {
+            0%, 49% { opacity: 1; }
+            50%, 100% { opacity: 0.16; }
+        }
+
+        /* Ретро-HUD */
+        #hud {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            z-index: 14;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 8px;
+            flex-wrap: wrap;
+            pointer-events: none;
+        }
+
+        .hud-group {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .hud-panel {
+            background: rgba(14, 12, 8, 0.84);
+            border: 1px solid rgba(242, 213, 136, 0.38);
+            border-radius: 10px;
+            padding: 5px 10px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.78rem;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            backdrop-filter: blur(6px);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+        }
+
+        .hud-panel.room-badge {
+            border-color: rgba(110, 244, 255, 0.6);
+            color: #9bf6ff;
+        }
+
+        .bar-wrap {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .stat-bar {
+            width: 72px;
+            height: 8px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.12);
+            overflow: hidden;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+        }
+
+        #stamina-fill {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, #b89b49, #ffe28a);
+            transition: width 0.08s linear;
+        }
+
+        #battery-fill {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, #2ecc71, #7bf7a6);
+            transition: width 0.08s linear;
+        }
+
+        .icon-btn {
+            pointer-events: auto;
+            position: relative;
+            z-index: 220;
+            background: rgba(22, 18, 11, 0.88);
+            color: #f4e4b2;
+            border: 1px solid rgba(242, 213, 136, 0.42);
+            border-radius: 10px;
+            padding: 5px 9px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.74rem;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            cursor: pointer;
+            backdrop-filter: blur(6px);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+            transition: transform 0.12s ease, background 0.15s ease;
+            touch-action: manipulation;
+        }
+
+        .icon-btn:hover { background: rgba(52, 42, 22, 0.94); }
+        .icon-btn:active { transform: scale(0.94); }
+
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 6px;
+            height: 6px;
+            margin: -3px 0 0 -3px;
+            border-radius: 50%;
+            background: rgba(255, 240, 190, 0.55);
+            box-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+            pointer-events: none;
+            z-index: 12;
+        }
+
+        #toast {
+            position: absolute;
+            top: 58px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 16;
+            background: rgba(18, 15, 9, 0.94);
+            border: 1px solid rgba(242, 213, 136, 0.58);
+            color: #ffe8a3;
+            padding: 7px 16px;
+            border-radius: 999px;
+            font-size: 0.84rem;
+            font-weight: 600;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.25s ease;
+            text-align: center;
+            max-width: 90vw;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+        }
+
+        /* Экраны меню */
+        .overlay-screen {
+            position: absolute;
+            inset: 0;
+            z-index: 250;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: radial-gradient(circle at center, rgba(22, 18, 10, 0.84), rgba(5, 4, 2, 0.96));
+            backdrop-filter: blur(7px);
+            padding: 14px;
+            overflow-y: auto;
+        }
+
+        .overlay-screen.hidden { display: none; }
+
+        .menu-card {
+            width: 100%;
+            max-width: 520px;
+            background: rgba(16, 13, 8, 0.96);
+            border: 1px solid rgba(242, 213, 136, 0.48);
+            border-radius: 18px;
+            padding: 20px 22px;
+            text-align: center;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
+        }
+
+        .menu-card h1 {
+            font-size: 1.65rem;
+            letter-spacing: 0.8px;
+            color: #ffe28a;
+            margin-bottom: 6px;
+        }
+
+        .menu-card p {
+            color: #d8c99f;
+            font-size: 0.88rem;
+            line-height: 1.45;
+            margin-bottom: 12px;
+        }
+
+        .field-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 10px;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .text-input {
+            flex: 1;
+            min-width: 0;
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid rgba(242, 213, 136, 0.4);
+            background: rgba(255, 255, 255, 0.06);
+            color: #fff2c6;
+            font-family: 'Courier New', monospace;
+            font-size: 0.92rem;
+            font-weight: 700;
+            outline: none;
+            user-select: text;
+        }
+
+        .text-input:focus {
+            border-color: #ffe28a;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .code-input {
+            max-width: 130px;
+            text-align: center;
+            letter-spacing: 4px;
+            font-size: 1.05rem;
+        }
+
+        .btn-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .primary-btn, .secondary-btn {
+            padding: 11px 16px;
+            border: none;
+            border-radius: 11px;
+            font-size: 0.95rem;
+            font-weight: 800;
+            cursor: pointer;
+            transition: transform 0.12s ease, filter 0.15s ease;
+        }
+
+        .primary-btn {
+            width: 100%;
+            background: linear-gradient(135deg, #d8b552, #f7dd85);
+            color: #171207;
+            box-shadow: 0 8px 20px rgba(216, 181, 82, 0.3);
+        }
+
+        .secondary-btn {
+            background: rgba(110, 244, 255, 0.14);
+            border: 1px solid rgba(110, 244, 255, 0.45);
+            color: #b5f8ff;
+        }
+
+        .primary-btn:active, .secondary-btn:active { transform: scale(0.97); }
+        .primary-btn:disabled, .secondary-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+
+        .stat-box {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(242, 213, 136, 0.24);
+            border-radius: 10px;
+            padding: 10px;
+            font-family: 'Courier New', monospace;
+        }
+
+        .stat-box .val {
+            font-size: 1.3rem;
+            font-weight: 800;
+            color: #ffe28a;
+        }
+
+        .stat-box .lbl {
+            font-size: 0.7rem;
+            color: #b5a57a;
+            margin-top: 2px;
+        }
+
+        .controls-hint {
+            margin-top: 10px;
+            font-size: 0.74rem;
+            color: #a99b72;
+            line-height: 1.5;
+        }
+
+        #mp-status {
+            font-size: 0.78rem;
+            color: #9bf6ff;
+            min-height: 18px;
+            margin-top: 4px;
+            font-family: 'Courier New', monospace;
+        }
+
+        /* Мобильное управление: стик + кнопки */
+        #mobile-controls {
+            display: none;
+            position: absolute;
+            bottom: 14px;
+            left: 14px;
+            right: 14px;
+            z-index: 210;
+            justify-content: space-between;
+            align-items: flex-end;
+            pointer-events: none;
+        }
+
+        #joystick-zone {
+            position: relative;
+            width: 112px;
+            height: 112px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(255, 226, 138, 0.08) 0%, rgba(20, 16, 10, 0.72) 100%);
+            border: 2px solid rgba(242, 213, 136, 0.45);
+            backdrop-filter: blur(5px);
+            pointer-events: auto;
+            touch-action: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+        }
+
+        #joystick-knob {
+            width: 46px;
+            height: 46px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, #ffe9a3, #b5923c);
+            border: 2px solid rgba(255, 250, 220, 0.8);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+            pointer-events: none;
+            transform: translate(0px, 0px);
+        }
+
+        .mobile-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: auto;
+        }
+
+        .mob-action-btn {
+            position: relative;
+            z-index: 220;
+            pointer-events: auto;
+            min-width: 84px;
+            padding: 12px 10px;
+            border-radius: 13px;
+            background: rgba(24, 20, 12, 0.82);
+            border: 1px solid rgba(242, 213, 136, 0.48);
+            color: #ffe28a;
+            font-family: 'Courier New', monospace;
+            font-weight: 800;
+            font-size: 0.8rem;
+            touch-action: manipulation;
+            backdrop-filter: blur(5px);
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+        }
+
+        .mob-action-btn.active { background: rgba(242, 213, 136, 0.42); }
+
+        /* Блокировка вертикальной ориентации */
+        #rotate-overlay {
+            display: none;
+            pointer-events: none;
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: radial-gradient(circle at center, #1b160d, #070604);
+            color: #ffe28a;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+            text-align: center;
+            padding: 28px;
+        }
+
+        .rotate-phone-icon {
+            width: 56px;
+            height: 92px;
+            border: 4px solid #ffe28a;
+            border-radius: 10px;
+            position: relative;
+            box-shadow: 0 0 24px rgba(255, 226, 138, 0.35);
+            animation: rotateDevice 2.2s ease-in-out infinite;
+        }
+
+        .rotate-phone-icon::after {
+            content: '';
+            position: absolute;
+            bottom: 6px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #ffe28a;
+        }
+
+        @keyframes rotateDevice {
+            0%, 20% { transform: rotate(0deg); }
+            55%, 80% { transform: rotate(-90deg); }
+            100% { transform: rotate(0deg); }
+        }
+
+        @media (orientation: portrait) {
+            #rotate-overlay { display: flex; pointer-events: auto; }
+            #game-container { display: none; }
+        }
+
+        @media (max-width: 960px), (hover: none) and (pointer: coarse) {
+            #mobile-controls { display: flex; }
+            .vhs-rec { display: none; }
+            .hud-panel { padding: 4px 7px; font-size: 0.7rem; }
+            .stat-bar { width: 54px; }
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+    <div id="rotate-overlay">
+        <div class="rotate-phone-icon"></div>
+        <h2>Поверните устройство горизонтально</h2>
+        <p>Эта 3D-игра создана только для горизонтального режима.</p>
+    </div>
+
+    <div id="game-container">
+        <canvas id="game-canvas"></canvas>
+        <div id="crosshair"></div>
+        <div class="vhs-overlay"></div>
+        <div class="film-grain"></div>
+        <div id="danger-pulse"></div>
+        <div id="glitch-bar"></div>
+
+        <div id="hud">
+            <div class="hud-group">
+                <div class="hud-panel" id="level-label">УР. 0: ЖЁЛТЫЕ КОМНАТЫ</div>
+                <div class="hud-panel" id="obj-label">КАССЕТЫ: 0/3</div>
+                <div class="hud-panel room-badge" id="room-badge" style="display:none;">КОД: ---- | ИГРОКИ: 1</div>
+                <div class="hud-panel bar-wrap">
+                    <span>СТАМИНА</span>
+                    <div class="stat-bar"><div id="stamina-fill"></div></div>
+                </div>
+                <div class="hud-panel bar-wrap">
+                    <span>БАТАРЕЯ</span>
+                    <div class="stat-bar"><div id="battery-fill"></div></div>
+                </div>
+            </div>
+            <div class="hud-group">
+                <button class="icon-btn" id="light-btn">СВЕТ: ВКЛ</button>
+                <button class="icon-btn" id="sound-btn">ЗВУК: ВКЛ</button>
+                <button class="icon-btn" id="pause-btn">ПАУЗА</button>
+                <button class="icon-btn" id="restart-btn">РЕСТАРТ</button>
+            </div>
+        </div>
+
+        <div id="toast"></div>
+
+        <div class="vhs-rec">
+            <div class="rec-row">
+                <div class="rec-dot"></div>
+                <span>REC</span>
+            </div>
+            <div class="rec-time" id="rec-time">00:00:00</div>
+        </div>
+
+        <div id="mobile-controls">
+            <div id="joystick-zone" aria-label="Стик движения">
+                <div id="joystick-knob"></div>
+            </div>
+            <div class="mobile-actions">
+                <button class="mob-action-btn" id="btn-mob-jump">ПРЫЖОК</button>
+                <button class="mob-action-btn" id="btn-mob-light">СВЕТ</button>
+                <button class="mob-action-btn" id="btn-mob-sprint">БЕГ</button>
+            </div>
+        </div>
+
+        <div class="overlay-screen" id="start-screen">
+            <div class="menu-card">
+                <h1>Выход из Лабиринта 3D</h1>
+                <p>Выполняйте уникальную цель на каждом уровне, чтобы открыть дверь EXIT. Играйте в одиночку или с друзьями по коду комнаты.</p>
+
+                <div class="field-row">
+                    <input id="nick-input" class="text-input" type="text" maxlength="14" placeholder="Ваш никнейм (например, Сталкер)">
+                </div>
+
+                <div class="btn-grid">
+                    <button class="primary-btn" id="solo-btn">Играть соло</button>
+                    <button class="secondary-btn" id="create-room-btn">Создать комнату</button>
+                </div>
+
+                <div class="field-row">
+                    <input id="room-code-input" class="text-input code-input" type="text" maxlength="4" inputmode="numeric" placeholder="0000">
+                    <button class="secondary-btn" id="join-room-btn" style="flex:1;">Войти по коду</button>
+                </div>
+
+                <div id="mp-status"></div>
+
+                <div class="controls-hint">
+                    ПК: WASD — ходьба, Мышь (клик) / Стрелки — обзор (влево/вправо/вверх/вниз), Shift — бег, F — фонарик.<br>
+                    Телефон: стик слева — ходьба, свайп справа — обзор (360° + вверх/вниз).
+                </div>
+            </div>
+        </div>
+
+        <div class="overlay-screen hidden" id="pause-screen">
+            <div class="menu-card">
+                <h1>Пауза</h1>
+                <p>Запись приостановлена.</p>
+                <button class="primary-btn" id="resume-btn">Продолжить</button>
+            </div>
+        </div>
+
+        <div class="overlay-screen hidden" id="levelclear-screen">
+            <div class="menu-card">
+                <h1>Выход найден</h1>
+                <p id="levelclear-text">Уровень пройден!</p>
+                <button class="primary-btn" id="next-level-btn">Следующий уровень</button>
+            </div>
+        </div>
+
+        <div class="overlay-screen hidden" id="gameover-screen">
+            <div class="menu-card">
+                <h1>Вас поймали</h1>
+                <p>Сущность настигла вас в коридорах.</p>
+                <div class="stats-grid">
+                    <div class="stat-box">
+                        <div class="val" id="stat-level">1</div>
+                        <div class="lbl">УРОВЕНЬ</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="val" id="stat-obj">0</div>
+                        <div class="lbl">ЦЕЛЕЙ ВЫПОЛНЕНО</div>
+                    </div>
+                </div>
+                <button class="primary-btn" id="retry-btn">Попробовать снова</button>
+            </div>
+        </div>
+
+        <div class="overlay-screen hidden" id="victory-screen">
+            <div class="menu-card">
+                <h1>Вы сбежали!</h1>
+                <p>Вы преодолели 500 метров и вырвались из Закулисья через портал EXIT.</p>
+                <div class="stats-grid">
+                    <div class="stat-box">
+                        <div class="val" id="win-time">00:00:00</div>
+                        <div class="lbl">ВРЕМЯ ПОБЕГА</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="val" id="win-obj">0</div>
+                        <div class="lbl">ЦЕЛЕЙ ВЫПОЛНЕНО</div>
+                    </div>
+                </div>
+                <div class="btn-grid">
+                    <button class="primary-btn" id="win-replay-btn">С начала</button>
+                    <button class="secondary-btn" id="win-runner-btn">Повторить побег</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ============================================================
+        // ИНИЦИАЛИЗАЦИЯ FIREBASE (ДЛЯ МУЛЬТИПЛЕЕРА ПО КОДУ КОМНАТЫ)
+        // ============================================================
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'maze-escape-3d';
+        let db = null;
+        let auth = null;
+        let userId = null;
+        let mpReady = false;
+
+        async function initFirebase() {
+            try {
+                if (typeof __firebase_config === 'undefined') {
+                    return false;
+                }
+                const firebaseConfig = JSON.parse(__firebase_config);
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                userId = auth.currentUser?.uid || ('p_' + Math.floor(Math.random() * 1e9));
+                mpReady = true;
+                return true;
+            } catch (err) {
+                console.warn('Firebase unavailable, solo mode active:', err);
+                return false;
+            }
+        }
+
+        const firebasePromise = initFirebase();
+
+        // ============================================================
+        // ССЫЛКИ НА DOM-ЭЛЕМЕНТЫ
+        // ============================================================
+        const canvas = document.getElementById('game-canvas');
+        const levelLabel = document.getElementById('level-label');
+        const objLabel = document.getElementById('obj-label');
+        const roomBadge = document.getElementById('room-badge');
+        const staminaFill = document.getElementById('stamina-fill');
+        const batteryFill = document.getElementById('battery-fill');
+        const dangerPulse = document.getElementById('danger-pulse');
+        const glitchBar = document.getElementById('glitch-bar');
+        const toastEl = document.getElementById('toast');
+        const recTimeEl = document.getElementById('rec-time');
+        const mpStatus = document.getElementById('mp-status');
+
+        const lightBtn = document.getElementById('light-btn');
+        const soundBtn = document.getElementById('sound-btn');
+        const pauseBtn = document.getElementById('pause-btn');
+        const restartBtn = document.getElementById('restart-btn');
+
+        const startScreen = document.getElementById('start-screen');
+        const pauseScreen = document.getElementById('pause-screen');
+        const levelClearScreen = document.getElementById('levelclear-screen');
+        const gameoverScreen = document.getElementById('gameover-screen');
+        const victoryScreen = document.getElementById('victory-screen');
+        const winTimeEl = document.getElementById('win-time');
+        const winObjEl = document.getElementById('win-obj');
+        const winReplayBtn = document.getElementById('win-replay-btn');
+        const winRunnerBtn = document.getElementById('win-runner-btn');
+        const levelClearText = document.getElementById('levelclear-text');
+        const statLevel = document.getElementById('stat-level');
+        const statObj = document.getElementById('stat-obj');
+
+        const nickInput = document.getElementById('nick-input');
+        const roomCodeInput = document.getElementById('room-code-input');
+        const soloBtn = document.getElementById('solo-btn');
+        const createRoomBtn = document.getElementById('create-room-btn');
+        const joinRoomBtn = document.getElementById('join-room-btn');
+        const resumeBtn = document.getElementById('resume-btn');
+        const nextLevelBtn = document.getElementById('next-level-btn');
+        const retryBtn = document.getElementById('retry-btn');
+
+        const CELL_SIZE = 3.0;
+        const WALL_HEIGHT = 3.1;
+        const EYE_HEIGHT = 1.55;
+
+        if (!window.THREE) {
+            toastEl.textContent = 'Ошибка: Three.js не загрузился.';
+            toastEl.style.opacity = '1';
+        }
+
+        // ============================================================
+        // НАСТРОЙКА THREE.JS СЦЕНЫ
+        // ============================================================
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.08;
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(74, 16 / 9, 0.08, 68);
+        camera.rotation.order = 'YXZ';
+
+        const ambientLight = new THREE.AmbientLight(0xfff4d2, 0.85);
+        scene.add(ambientLight);
+        const hemiLight = new THREE.HemisphereLight(0xfff7dc, 0x3b321e, 0.55);
+        scene.add(hemiLight);
+
+        const flashlight = new THREE.SpotLight(0xfff0c4, 3.2, 24, Math.PI * 0.25, 0.55, 1.3);
+        flashlight.position.set(0, -0.06, 0.1);
+        const flashlightTarget = new THREE.Object3D();
+        flashlightTarget.position.set(0, 0, -10);
+        camera.add(flashlight);
+        camera.add(flashlightTarget);
+        flashlight.target = flashlightTarget;
+        scene.add(camera);
+
+        const worldGroup = new THREE.Group();
+        scene.add(worldGroup);
+        const remotePlayersGroup = new THREE.Group();
+        scene.add(remotePlayersGroup);
+
+        function resizeRenderer() {
+            const rect = canvas.getBoundingClientRect();
+            const w = Math.max(320, Math.floor(rect.width || window.innerWidth));
+            const h = Math.max(180, Math.floor(rect.height || window.innerHeight));
+            renderer.setSize(w, h, false);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+        }
+        window.addEventListener('resize', resizeRenderer);
+        resizeRenderer();
+
+        // ============================================================
+        // ТЕМЫ И УНИКАЛЬНЫЕ ЦЕЛИ ДЛЯ КАЖДОГО УРОВНЯ
+        // ============================================================
+        const LEVEL_THEMES = [
+            {
+                id: 0,
+                hudName: 'УР. 0: ЖЁЛТЫЕ КОМНАТЫ',
+                objLabel: 'КАССЕТЫ',
+                objCount: 3,
+                objType: 'tape',
+                objColor: 0x35d8ff,
+                objEmissive: 0x0b536b,
+                toast: 'Уровень 0 (Светло): соберите 3 VHS-кассеты, чтобы открыть EXIT.',
+                wallBase: '#dfd087',
+                stripeLight: 'rgba(255, 252, 232, 0.25)',
+                stripeDark: 'rgba(120, 96, 30, 0.12)',
+                stainColor: 'rgba(105, 84, 30, 0.18)',
+                molding: '#a89248',
+                baseboard: '#665424',
+                floorColor: '#9c8951',
+                ceilColor: '#c9bc8c',
+                fogHex: 0x2a2415,
+                fogDensity: 0.028,
+                ambientIntensity: 0.96,
+                hemiIntensity: 0.68,
+                batteryDrain: 0.8,
+                flickerAmbient: false,
+                glitchAmbient: false,
+                extraBatteries: 0,
+                densityBonus: 0
+            },
+            {
+                id: 1,
+                hudName: 'УР. 1: БЕТОННЫЙ СКЛАД',
+                objLabel: 'РУБИЛЬНИКИ',
+                objCount: 4,
+                objType: 'switch',
+                objColor: 0xffc83d,
+                objEmissive: 0x704c08,
+                toast: 'Уровень 1 (Бетон): включите 4 рубильника, чтобы открыть EXIT.',
+                wallBase: '#6f7985',
+                stripeLight: 'rgba(215, 230, 245, 0.12)',
+                stripeDark: 'rgba(24, 30, 38, 0.2)',
+                stainColor: 'rgba(28, 34, 42, 0.35)',
+                molding: '#49525c',
+                baseboard: '#2b3138',
+                floorColor: '#474f58',
+                ceilColor: '#363d46',
+                fogHex: 0x0d1016,
+                fogDensity: 0.068,
+                ambientIntensity: 0.48,
+                hemiIntensity: 0.34,
+                batteryDrain: 1.3,
+                flickerAmbient: true,
+                glitchAmbient: false,
+                extraBatteries: 1,
+                densityBonus: 0
+            },
+            {
+                id: 2,
+                hudName: 'УР. 2: ТЁМНЫЕ ТОННЕЛИ',
+                objLabel: 'ЭНЕРГОЯЧЕЙКИ',
+                objCount: 3,
+                objType: 'cell',
+                objColor: 0x52ff9b,
+                objEmissive: 0x105e32,
+                toast: 'Уровень 2 (Тоннели): соберите 3 энергоячейки в темноте.',
+                wallBase: '#5d3e2d',
+                stripeLight: 'rgba(195, 125, 78, 0.14)',
+                stripeDark: 'rgba(20, 10, 6, 0.26)',
+                stainColor: 'rgba(24, 10, 5, 0.45)',
+                molding: '#3c261b',
+                baseboard: '#21130c',
+                floorColor: '#2c1c13',
+                ceilColor: '#1d120c',
+                fogHex: 0x070403,
+                fogDensity: 0.11,
+                ambientIntensity: 0.22,
+                hemiIntensity: 0.15,
+                batteryDrain: 1.25,
+                flickerAmbient: false,
+                glitchAmbient: false,
+                extraBatteries: 3,
+                densityBonus: 0
+            },
+            {
+                id: 3,
+                hudName: 'УР. 3+: ИСКАЖЁННАЯ ЗОНА',
+                objLabel: 'МАЯКИ',
+                objCount: 4,
+                objType: 'beacon',
+                objColor: 0xff5ef7,
+                objEmissive: 0x6b1468,
+                toast: 'Искажённая зона: стабилизируйте 4 маяка аномалии!',
+                wallBase: '#69444e',
+                stripeLight: 'rgba(235, 150, 165, 0.14)',
+                stripeDark: 'rgba(28, 12, 18, 0.25)',
+                stainColor: 'rgba(45, 10, 18, 0.42)',
+                molding: '#40262d',
+                baseboard: '#241216',
+                floorColor: '#361f26',
+                ceilColor: '#241419',
+                fogHex: 0x100508,
+                fogDensity: 0.095,
+                ambientIntensity: 0.28,
+                hemiIntensity: 0.2,
+                batteryDrain: 1.45,
+                flickerAmbient: true,
+                glitchAmbient: true,
+                extraBatteries: 2,
+                densityBonus: 2
+            }
+        ];
+
+        function getThemeForLevel(lvl) {
+            if (lvl <= 1) return LEVEL_THEMES[0];
+            if (lvl === 2) return LEVEL_THEMES[1];
+            if (lvl === 3) return LEVEL_THEMES[2];
+            return LEVEL_THEMES[3];
+        }
+
+        // Детерминированный генератор случайных чисел (для синхронизации лабиринта в мультиплеере)
+        function createSeededRng(seed) {
+            let s = (seed >>> 0) || 1;
+            return function () {
+                s = (s * 1664525 + 1013904223) >>> 0;
+                return s / 4294967296;
+            };
+        }
+
+        function createWallTexture(theme, variant) {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const g = c.getContext('2d');
+            g.fillStyle = theme.wallBase;
+            g.fillRect(0, 0, 256, 256);
+            for (let x = 0; x < 256; x += 16) {
+                g.fillStyle = (x / 16) % 2 === 0 ? theme.stripeLight : theme.stripeDark;
+                g.fillRect(x, 0, 8, 256);
+            }
+            for (let i = 0; i < 10; i++) {
+                const sx = 16 + (i * 53) % 224;
+                const sy = (i * 37) % 140;
+                const gr = g.createRadialGradient(sx, sy, 2, sx, sy, 36);
+                gr.addColorStop(0, theme.stainColor);
+                gr.addColorStop(1, 'rgba(0,0,0,0)');
+                g.fillStyle = gr;
+                g.beginPath(); g.arc(sx, sy, 40, 0, Math.PI * 2); g.fill();
+            }
+            g.fillStyle = theme.molding;
+            g.fillRect(0, 0, 256, 12);
+            g.fillStyle = theme.baseboard;
+            g.fillRect(0, 228, 256, 28);
+            if (variant === 2) {
+                g.fillStyle = '#2c2822';
+                g.fillRect(58, 56, 140, 72);
+                g.strokeStyle = '#6f6554';
+                g.lineWidth = 6;
+                g.strokeRect(58, 56, 140, 72);
+                g.fillStyle = '#14120f';
+                for (let y = 68; y < 120; y += 11) g.fillRect(70, y, 116, 5);
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        function createCeilingTexture(theme) {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const g = c.getContext('2d');
+            g.fillStyle = theme.ceilColor;
+            g.fillRect(0, 0, 256, 256);
+            g.strokeStyle = 'rgba(0,0,0,0.28)';
+            g.lineWidth = 4;
+            for (let i = 0; i <= 256; i += 64) {
+                g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 256); g.stroke();
+                g.beginPath(); g.moveTo(0, i); g.lineTo(256, i); g.stroke();
+            }
+            g.fillStyle = theme.id === 0 ? '#fffbe6' : 'rgba(220,235,255,0.42)';
+            g.fillRect(76, 92, 104, 72);
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        function createFloorTexture(theme) {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const g = c.getContext('2d');
+            g.fillStyle = theme.floorColor;
+            g.fillRect(0, 0, 256, 256);
+            for (let i = 0; i < 400; i++) {
+                g.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+                g.fillRect((i * 73) % 256, (i * 41) % 256, 3, 3);
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+            return tex;
+        }
+
+        function createNicknameSprite(name) {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 64;
+            const g = c.getContext('2d');
+            g.fillStyle = 'rgba(0,0,0,0.58)';
+            g.fillRect(8, 12, 240, 40);
+            g.strokeStyle = 'rgba(242,213,136,0.7)';
+            g.lineWidth = 2;
+            g.strokeRect(8, 12, 240, 40);
+            g.fillStyle = '#ffe8a3';
+            g.font = 'bold 26px "Courier New", monospace';
+            g.textAlign = 'center';
+            g.textBaseline = 'middle';
+            g.fillText(name.slice(0, 14), 128, 33);
+            const tex = new THREE.CanvasTexture(c);
+            const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+            const sprite = new THREE.Sprite(mat);
+            sprite.scale.set(1.6, 0.4, 1);
+            return sprite;
+        }
+
+        // ============================================================
+        // СОСТОЯНИЕ ИГРЫ И МУЛЬТИПЛЕЕРА
+        // ============================================================
+        let gameState = 'menu';
+        let currentTheme = LEVEL_THEMES[0];
+        let level = 1;
+        let mazeSeed = 12345;
+        let totalObjectivesDone = 0;
+        let cols = 13;
+        let rows = 13;
+        let grid = [];
+
+        let playerNick = 'Сталкер';
+        let isMultiplayer = false;
+        let isHost = false;
+        let roomCode = null;
+        let unsubRoom = null;
+        let unsubPlayers = null;
+        let syncTimer = 0;
+        const remotePlayers = new Map();
+
+        const player = {
+            x: 1.5, y: 1.5, yaw: 0, pitch: 0,
+            posY: 0, velY: 0, onGround: true, landDip: 0,
+            stamina: 100, battery: 100, flashlightOn: true,
+            exhausted: false, moving: false, sprinting: false, bobPhase: 0
+        };
+
+        // Состояние финального 3D-раннера «ФИНАЛ: ПОБЕГ»
+        const RUNNER_GOAL = 500;
+        const RUNNER_HALF_W = 2.65;
+        const runner = {
+            active: false,
+            dist: 0,
+            x: 0,
+            speed: 14.5,
+            baseSpeed: 14.5,
+            entityGap: 11.0,
+            hitCooldown: 0,
+            obstacles: [],
+            lights: [],
+            segments: [],
+            portalMesh: null,
+            nextObstacleZ: 28,
+            stepTimer: 0
+        };
+
+        const entity = {
+            x: 0, y: 0, state: 'patrol', target: null,
+            pulse: 0, loseSightTimer: 0, mesh: null
+        };
+
+        let objectives = [];
+        let completedIds = new Set();
+        let batteries = [];
+        let exitCell = { c: 1, r: 1, open: false, doorC: 1, doorR: 1, mesh: null, mat: null };
+
+        const keys = {};
+        const joystickVec = { x: 0, y: 0, active: false, id: null };
+        let mobileSprint = false;
+        let swipeLookId = null;
+        let swipeLastX = 0, swipeLastY = 0;
+        let mouseDragging = false;
+        let mouseLastX = 0, mouseLastY = 0;
+
+        let lastTime = 0, elapsed = 0, runSeconds = 0;
+        let toastTimer = 0, heartTimer = 0, stepTimer = 0;
+        let screenShake = 0, flashlightFlicker = 1, ambientFlickerMult = 1;
+
+        // ============================================================
+        // WEB AUDIO API
+        // ============================================================
+        const AudioSys = {
+            ctx: null, enabled: true, humGain: null, droneGain: null,
+            init() {
+                if (this.ctx) {
+                    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+                    return;
+                }
+                try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (!AudioCtx) return;
+                    this.ctx = new AudioCtx();
+                    const humOsc = this.ctx.createOscillator();
+                    const humFilter = this.ctx.createBiquadFilter();
+                    const humGain = this.ctx.createGain();
+                    humOsc.type = 'sawtooth'; humOsc.frequency.value = 56;
+                    humFilter.type = 'lowpass'; humFilter.frequency.value = 130;
+                    humGain.gain.value = this.enabled ? 0.02 : 0;
+                    humOsc.connect(humFilter); humFilter.connect(humGain); humGain.connect(this.ctx.destination);
+                    humOsc.start(); this.humGain = humGain;
+
+                    const droneOsc = this.ctx.createOscillator();
+                    const droneGain = this.ctx.createGain();
+                    droneOsc.type = 'triangle'; droneOsc.frequency.value = 42;
+                    droneGain.gain.value = 0;
+                    droneOsc.connect(droneGain); droneGain.connect(this.ctx.destination);
+                    droneOsc.start(); this.droneGain = droneGain;
+                } catch (e) {}
+            },
+            toggle() {
+                this.enabled = !this.enabled;
+                if (this.humGain && this.ctx) this.humGain.gain.setTargetAtTime(this.enabled ? 0.02 : 0, this.ctx.currentTime, 0.08);
+                if (!this.enabled && this.droneGain && this.ctx) this.droneGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+                soundBtn.textContent = this.enabled ? 'ЗВУК: ВКЛ' : 'ЗВУК: ВЫКЛ';
+            },
+            setDanger(lvl) {
+                if (!this.enabled || !this.droneGain || !this.ctx) return;
+                this.droneGain.gain.setTargetAtTime(lvl * 0.075, this.ctx.currentTime, 0.12);
+            },
+            playTone(type, startFreq, endFreq, duration, volume) {
+                if (!this.enabled || !this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(startFreq, now);
+                if (endFreq !== startFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(10, endFreq), now + duration);
+                gain.gain.setValueAtTime(volume, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + duration + 0.02);
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                osc.start(now); osc.stop(now + duration + 0.03);
+            },
+            playClick() { this.playTone('square', 880, 380, 0.04, 0.05); },
+            playStep(sprint) { this.playTone('triangle', sprint ? 105 : 68, 26, 0.075, sprint ? 0.065 : 0.035); },
+            playObjective() {
+                this.playTone('sine', 520, 860, 0.14, 0.11);
+                setTimeout(() => this.playTone('sine', 860, 1240, 0.18, 0.09), 85);
+            },
+            playBattery() { this.playTone('sine', 330, 760, 0.16, 0.09); },
+            playDoorOpen() { this.playTone('sawtooth', 120, 290, 0.4, 0.09); },
+            playHeartbeat(intensity) {
+                const vol = 0.07 + intensity * 0.16;
+                this.playTone('sine', 64, 30, 0.11, vol);
+                setTimeout(() => this.playTone('sine', 52, 26, 0.1, vol * 0.72), 145);
+            },
+            playCatch() {
+                this.playTone('sawtooth', 260, 30, 0.75, 0.22);
+                this.playTone('square', 110, 26, 0.68, 0.14);
+            }
+        };
+
+        function showToast(text, duration = 2.4) {
+            toastEl.textContent = text;
+            toastEl.style.opacity = '1';
+            toastTimer = duration;
+        }
+
+        function formatTime(sec) {
+            const s = Math.floor(sec);
+            return String(Math.floor(s / 3600)).padStart(2, '0') + ':' +
+                   String(Math.floor((s % 3600) / 60)).padStart(2, '0') + ':' +
+                   String(s % 60).padStart(2, '0');
+        }
+
+        // ============================================================
+        // ГЕНЕРАЦИЯ ЛАБИРИНТА ПО СИДУ
+        // ============================================================
+        function generateMaze(w, h, rng) {
+            const map = Array.from({ length: h }, () => Array(w).fill(1));
+            const stack = [{ c: 1, r: 1 }];
+            map[1][1] = 0;
+            const dirs = [{ dc: 0, dr: -2 }, { dc: 2, dr: 0 }, { dc: 0, dr: 2 }, { dc: -2, dr: 0 }];
+            while (stack.length > 0) {
+                const cur = stack[stack.length - 1];
+                const neighbors = [];
+                for (const d of dirs) {
+                    const nc = cur.c + d.dc, nr = cur.r + d.dr;
+                    if (nc > 0 && nc < w - 1 && nr > 0 && nr < h - 1 && map[nr][nc] === 1) neighbors.push({ nc, nr, d });
+                }
+                if (neighbors.length > 0) {
+                    const pick = neighbors[Math.floor(rng() * neighbors.length)];
+                    map[cur.r + pick.d.dr / 2][cur.c + pick.d.dc / 2] = 0;
+                    map[pick.nr][pick.nc] = 0;
+                    stack.push({ c: pick.nc, r: pick.nr });
+                } else stack.pop();
+            }
+            const extra = Math.floor((w * h) / 16);
+            for (let i = 0; i < extra; i++) {
+                const rc = 1 + Math.floor(rng() * (w - 2));
+                const rr = 1 + Math.floor(rng() * (h - 2));
+                if (map[rr][rc] === 1) {
+                    const openSides = (map[rr - 1][rc] === 0 ? 1 : 0) + (map[rr + 1][rc] === 0 ? 1 : 0) +
+                                      (map[rr][rc - 1] === 0 ? 1 : 0) + (map[rr][rc + 1] === 0 ? 1 : 0);
+                    if (openSides >= 2) map[rr][rc] = 0;
+                }
+            }
+            for (let r = 0; r < h; r++) {
+                for (let c = 0; c < w; c++) {
+                    if (map[r][c] === 1 && rng() < 0.22) map[r][c] = 2;
+                }
+            }
+            return map;
+        }
+
+        function buildEntityMesh() {
+            const group = new THREE.Group();
+            const mat = new THREE.MeshStandardMaterial({ color: 0x09070c, roughness: 0.9, metalness: 0.1 });
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 1.45, 10), mat);
+            body.position.y = 1.25; group.add(body);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 12), mat);
+            head.position.y = 2.15; group.add(head);
+            const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff9944 });
+            const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), eyeMat);
+            eyeL.position.set(-0.1, 2.18, 0.24);
+            const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), eyeMat);
+            eyeR.position.set(0.1, 2.18, 0.24);
+            group.add(eyeL, eyeR);
+            group.userData.eyeMat = eyeMat;
+            return group;
+        }
+
+        function buildRemotePlayerMesh(nick) {
+            const group = new THREE.Group();
+            const suitMat = new THREE.MeshStandardMaterial({ color: 0xd9c26f, roughness: 0.65 });
+            const visorMat = new THREE.MeshStandardMaterial({ color: 0x1a1f26, roughness: 0.2, metalness: 0.6 });
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 1.2, 10), suitMat);
+            body.position.y = 0.85; group.add(body);
+            const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), suitMat);
+            head.position.y = 1.65; group.add(head);
+            const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.12), visorMat);
+            visor.position.set(0, 1.66, -0.2); group.add(visor);
+            const cone = new THREE.Mesh(
+                new THREE.ConeGeometry(0.95, 3.2, 12, 1, true),
+                new THREE.MeshBasicMaterial({ color: 0xfff0b8, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
+            );
+            cone.rotation.x = Math.PI / 2;
+            cone.position.set(0, 1.45, -1.7);
+            group.add(cone);
+            group.userData.cone = cone;
+            const label = createNicknameSprite(nick);
+            label.position.set(0, 2.25, 0);
+            group.add(label);
+            return group;
+        }
+
+        function createObjectiveMesh(theme) {
+            if (theme.objType === 'tape') {
+                return new THREE.Mesh(
+                    new THREE.BoxGeometry(0.46, 0.28, 0.12),
+                    new THREE.MeshStandardMaterial({ color: theme.objColor, emissive: theme.objEmissive, roughness: 0.25 })
+                );
+            }
+            if (theme.objType === 'switch') {
+                const g = new THREE.Group();
+                const box = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.4, 0.56, 0.24),
+                    new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.5 })
+                );
+                const lever = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.14, 0.34, 0.18),
+                    new THREE.MeshStandardMaterial({ color: theme.objColor, emissive: theme.objEmissive, roughness: 0.25 })
+                );
+                lever.position.z = 0.18;
+                g.add(box, lever);
+                return g;
+            }
+            if (theme.objType === 'cell') {
+                return new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.18, 0.18, 0.56, 12),
+                    new THREE.MeshStandardMaterial({ color: theme.objColor, emissive: theme.objEmissive, roughness: 0.2 })
+                );
+            }
+            return new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.32, 0),
+                new THREE.MeshStandardMaterial({ color: theme.objColor, emissive: theme.objEmissive, roughness: 0.2 })
+            );
+        }
+
+        function clearWorldGroup() {
+            while (worldGroup.children.length > 0) worldGroup.remove(worldGroup.children[0]);
+        }
+
+        function unlockExitDoor() {
+            if (exitCell.open) return;
+            exitCell.open = true;
+            grid[exitCell.doorR][exitCell.doorC] = 4;
+            if (exitCell.mat) {
+                exitCell.mat.color.setHex(0x20c95a);
+                exitCell.mat.emissive.setHex(0x0b4a21);
+            }
+            AudioSys.playDoorOpen();
+            showToast('Все цели выполнены! Дверь EXIT открыта!', 3.2);
+        }
+
+        function applyCompletedObjectives(idsArr) {
+            if (!Array.isArray(idsArr)) return;
+            for (const id of idsArr) {
+                if (completedIds.has(id)) continue;
+                completedIds.add(id);
+                const obj = objectives.find((o) => o.id === id);
+                if (obj && !obj.done) {
+                    obj.done = true;
+                    worldGroup.remove(obj.mesh);
+                }
+            }
+            if (completedIds.size >= currentTheme.objCount) unlockExitDoor();
+            updateHUD();
+        }
+
+        function initLevel(lvl, seed) {
+            level = lvl;
+            mazeSeed = seed || Math.floor(Math.random() * 1000000);
+            const rng = createSeededRng(mazeSeed);
+            currentTheme = getThemeForLevel(lvl);
+            clearWorldGroup();
+            completedIds = new Set();
+
+            scene.fog = new THREE.FogExp2(currentTheme.fogHex, currentTheme.fogDensity);
+            renderer.setClearColor(currentTheme.fogHex, 1);
+            ambientLight.intensity = currentTheme.ambientIntensity;
+            hemiLight.intensity = currentTheme.hemiIntensity;
+
+            const size = Math.min(21, 11 + (lvl - 1) * 2 + currentTheme.densityBonus);
+            cols = size % 2 === 0 ? size + 1 : size;
+            rows = cols;
+            grid = generateMaze(cols, rows, rng);
+
+            player.x = 1.5; player.y = 1.5;
+            player.yaw = 0; player.pitch = 0;
+            player.stamina = 100; player.battery = 100;
+            player.flashlightOn = true; player.exhausted = false;
+            player.bobPhase = 0;
+            flashlight.intensity = 3.2;
+            lightBtn.textContent = 'СВЕТ: ВКЛ';
+
+            const openCells = [];
+            for (let r = 1; r < rows - 1; r++) {
+                for (let c = 1; c < cols - 1; c++) {
+                    if (grid[r][c] === 0 && !(c === 1 && r === 1)) openCells.push({ c, r });
+                }
+            }
+            const distFromStart = (cell) => Math.hypot(cell.c - 1, cell.r - 1);
+            openCells.sort((a, b) => distFromStart(b) - distFromStart(a));
+
+            const farCell = openCells[0] || { c: cols - 2, r: rows - 2 };
+            exitCell = { c: farCell.c, r: farCell.r, open: false, doorC: farCell.c, doorR: farCell.r, mesh: null, mat: null };
+            let placedExit = false;
+            for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const nc = farCell.c + dc, nr = farCell.r + dr;
+                if (nc >= 0 && nr >= 0 && nc < cols && nr < rows && grid[nr][nc] > 0) {
+                    grid[nr][nc] = 3; exitCell.doorC = nc; exitCell.doorR = nr; placedExit = true; break;
+                }
+            }
+            if (!placedExit) {
+                exitCell.doorC = cols - 1; exitCell.doorR = rows - 2; grid[exitCell.doorR][exitCell.doorC] = 3;
+            }
+
+            // Пол и потолок
+            const floorTex = createFloorTexture(currentTheme);
+            floorTex.repeat.set(cols * 0.6, rows * 0.6);
+            const floorMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(cols * CELL_SIZE, rows * CELL_SIZE),
+                new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.85 })
+            );
+            floorMesh.rotation.x = -Math.PI / 2;
+            floorMesh.position.set((cols * CELL_SIZE) / 2, 0, (rows * CELL_SIZE) / 2);
+            worldGroup.add(floorMesh);
+
+            const ceilTex = createCeilingTexture(currentTheme);
+            ceilTex.repeat.set(cols * 0.5, rows * 0.5);
+            const ceilMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(cols * CELL_SIZE, rows * CELL_SIZE),
+                new THREE.MeshStandardMaterial({ map: ceilTex, roughness: 0.9 })
+            );
+            ceilMesh.rotation.x = Math.PI / 2;
+            ceilMesh.position.set((cols * CELL_SIZE) / 2, WALL_HEIGHT, (rows * CELL_SIZE) / 2);
+            worldGroup.add(ceilMesh);
+
+            // Стены и дверь EXIT
+            const matWall1 = new THREE.MeshStandardMaterial({ map: createWallTexture(currentTheme, 1), roughness: 0.82 });
+            const matWall2 = new THREE.MeshStandardMaterial({ map: createWallTexture(currentTheme, 2), roughness: 0.82 });
+            const matDoor = new THREE.MeshStandardMaterial({ color: 0x9e2424, emissive: 0x450909, roughness: 0.4 });
+            const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const v = grid[r][c];
+                    if (v === 0) continue;
+                    const px = (c + 0.5) * CELL_SIZE;
+                    const pz = (r + 0.5) * CELL_SIZE;
+                    if (v === 3) {
+                        const doorMesh = new THREE.Mesh(wallGeo, matDoor);
+                        doorMesh.position.set(px, WALL_HEIGHT / 2, pz);
+                        worldGroup.add(doorMesh);
+                        exitCell.mesh = doorMesh; exitCell.mat = matDoor;
+                    } else {
+                        const wMesh = new THREE.Mesh(wallGeo, v === 2 ? matWall2 : matWall1);
+                        wMesh.position.set(px, WALL_HEIGHT / 2, pz);
+                        worldGroup.add(wMesh);
+                    }
+                }
+            }
+
+            // Цели уровня
+            objectives = [];
+            const objPool = openCells
+                .filter((cell) => distFromStart(cell) > 2.2 && !(cell.c === farCell.c && cell.r === farCell.r))
+                .sort(() => rng() - 0.5);
+
+            for (let i = 0; i < Math.min(currentTheme.objCount, objPool.length); i++) {
+                const cell = objPool[i];
+                const mesh = createObjectiveMesh(currentTheme);
+                mesh.position.set((cell.c + 0.5) * CELL_SIZE, 1.1, (cell.r + 0.5) * CELL_SIZE);
+                worldGroup.add(mesh);
+                objectives.push({ id: i, c: cell.c, r: cell.r, x: cell.c + 0.5, y: cell.r + 0.5, done: false, pulse: rng() * 6, mesh });
+            }
+
+            // Батарейки
+            batteries = [];
+            const batCount = 2 + Math.min(3, Math.floor(level / 2)) + currentTheme.extraBatteries;
+            const batPool = objPool.filter((cell) => !objectives.some((k) => k.c === cell.c && k.r === cell.r));
+            const batGeo = new THREE.CylinderGeometry(0.11, 0.11, 0.36, 10);
+            const batMat = new THREE.MeshStandardMaterial({ color: 0x52ff88, emissive: 0x155c2b, roughness: 0.35 });
+            for (let i = 0; i < Math.min(batCount, batPool.length); i++) {
+                const cell = batPool[i];
+                const mesh = new THREE.Mesh(batGeo, batMat);
+                mesh.position.set((cell.c + 0.5) * CELL_SIZE, 0.95, (cell.r + 0.5) * CELL_SIZE);
+                worldGroup.add(mesh);
+                batteries.push({ x: cell.c + 0.5, y: cell.r + 0.5, collected: false, pulse: rng() * 6, mesh });
+            }
+
+            // Понерфленная Сущность
+            const farSpawn = openCells.filter((cell) => distFromStart(cell) > Math.max(4.5, cols * 0.48));
+            const spawn = farSpawn.length > 0 ? farSpawn[Math.floor(rng() * farSpawn.length)] : farCell;
+            entity.x = spawn.c + 0.5;
+            entity.y = spawn.r + 0.5;
+            entity.state = 'patrol';
+            entity.target = null;
+            entity.loseSightTimer = 0;
+            entity.mesh = buildEntityMesh();
+            entity.mesh.position.set(entity.x * CELL_SIZE, 0, entity.y * CELL_SIZE);
+            worldGroup.add(entity.mesh);
+
+            updateHUD();
+            showToast(currentTheme.toast, 3.2);
+        }
+
+        function isWall(c, r) {
+            if (c < 0 || r < 0 || c >= cols || r >= rows) return true;
+            return grid[r][c] > 0;
+        }
+
+        function moveWithRadius(obj, dx, dy, rad) {
+            const nx = obj.x + dx;
+            if (!isWall(Math.floor(nx - rad), Math.floor(obj.y - rad)) &&
+                !isWall(Math.floor(nx + rad), Math.floor(obj.y - rad)) &&
+                !isWall(Math.floor(nx - rad), Math.floor(obj.y + rad)) &&
+                !isWall(Math.floor(nx + rad), Math.floor(obj.y + rad))) obj.x = nx;
+            const ny = obj.y + dy;
+            if (!isWall(Math.floor(obj.x - rad), Math.floor(ny - rad)) &&
+                !isWall(Math.floor(obj.x + rad), Math.floor(ny - rad)) &&
+                !isWall(Math.floor(obj.x - rad), Math.floor(ny + rad)) &&
+                !isWall(Math.floor(obj.x + rad), Math.floor(ny + rad))) obj.y = ny;
+        }
+
+        function hasLineOfSight(x1, y1, x2, y2) {
+            const dist = Math.hypot(x2 - x1, y2 - y1);
+            const steps = Math.ceil(dist * 6);
+            for (let i = 1; i < steps; i++) {
+                const t = i / steps;
+                if (isWall(Math.floor(x1 + (x2 - x1) * t), Math.floor(y1 + (y2 - y1) * t))) return false;
+            }
+            return true;
+        }
+
+        function pickRandomOpenTarget() {
+            for (let i = 0; i < 40; i++) {
+                const c = 1 + Math.floor(Math.random() * (cols - 2));
+                const r = 1 + Math.floor(Math.random() * (rows - 2));
+                if (grid[r][c] === 0) return { x: c + 0.5, y: r + 0.5 };
+            }
+            return { x: 1.5, y: 1.5 };
+        }
+
+        function updateHUD() {
+            if (runner.active) {
+                levelLabel.textContent = 'ФИНАЛ: ПОБЕГ';
+                objLabel.textContent = 'ДИСТАНЦИЯ: ' + Math.min(RUNNER_GOAL, Math.floor(runner.dist)) + '/' + RUNNER_GOAL + 'м';
+            } else {
+                levelLabel.textContent = currentTheme.hudName;
+                objLabel.textContent = currentTheme.objLabel + ': ' + completedIds.size + '/' + currentTheme.objCount;
+            }
+            if (isMultiplayer && roomCode) {
+                roomBadge.style.display = 'block';
+                roomBadge.textContent = 'КОД: ' + roomCode + ' | ИГРОКИ: ' + (remotePlayers.size + 1);
+            } else {
+                roomBadge.style.display = 'none';
+            }
+            staminaFill.style.width = Math.max(0, player.stamina) + '%';
+            staminaFill.style.background = player.exhausted
+                ? 'linear-gradient(90deg, #8f2424, #ff5959)'
+                : 'linear-gradient(90deg, #b89b49, #ffe28a)';
+            batteryFill.style.width = Math.max(0, player.battery) + '%';
+            batteryFill.style.background = player.battery < 22
+                ? 'linear-gradient(90deg, #b83227, #ff7959)'
+                : 'linear-gradient(90deg, #2ecc71, #7bf7a6)';
+        }
+
+        function toggleFlashlight() {
+            if (!player.flashlightOn && player.battery <= 0) {
+                showToast('Батарея разряжена! Найдите зелёную батарейку.', 2.0);
+                return;
+            }
+            player.flashlightOn = !player.flashlightOn;
+            lightBtn.textContent = player.flashlightOn ? 'СВЕТ: ВКЛ' : 'СВЕТ: ВЫКЛ';
+            flashlight.intensity = player.flashlightOn ? 3.2 : 0;
+            AudioSys.playClick();
+        }
+
+        function togglePause() {
+            if (gameState === 'playing' || gameState === 'runner') {
+                gameState = 'paused';
+                pauseScreen.classList.remove('hidden');
+                if (document.pointerLockElement === canvas) document.exitPointerLock();
+            } else if (gameState === 'paused') {
+                gameState = runner.active ? 'runner' : 'playing';
+                pauseScreen.classList.add('hidden');
+            }
+        }
+
+        function triggerJump() {
+            if (gameState !== 'playing' && !runner.active) return;
+            if (!player.onGround) return;
+            player.velY = runner.active ? 9.8 : 6.6;
+            player.onGround = false;
+            AudioSys.playTone('sine', 160, 260, 0.09, 0.05);
+        }
+
+        function updateJumpPhysics(dt) {
+            if (!player.onGround || player.posY > 0) {
+                const grav = runner.active ? 27.0 : 18.0;
+                player.velY -= grav * dt;
+                player.posY += player.velY * dt;
+                if (player.posY <= 0) {
+                    player.posY = 0;
+                    player.velY = 0;
+                    player.onGround = true;
+                    player.landDip = -0.14;
+                    AudioSys.playStep(true);
+                }
+            }
+            if (player.landDip < 0) {
+                player.landDip = Math.min(0, player.landDip + dt * 0.9);
+            }
+        }
+        function startChaseRunner() {
+            clearWorldGroup();
+            runner.active = true;
+            gameState = 'runner';
+            runner.dist = 0;
+            runner.x = 0;
+            runner.speed = runner.baseSpeed;
+            runner.entityGap = 11.0;
+            runner.hitCooldown = 0;
+            runner.obstacles = [];
+            runner.lights = [];
+            runner.segments = [];
+            runner.nextObstacleZ = 28;
+            runner.stepTimer = 0;
+
+            player.posY = 0;
+            player.velY = 0;
+            player.onGround = true;
+            player.landDip = 0;
+            player.yaw = 0;
+            player.pitch = 0;
+            player.flashlightOn = true;
+            player.battery = 100;
+            flashlight.intensity = 3.8;
+            lightBtn.textContent = 'СВЕТ: ВКЛ';
+
+            scene.fog = new THREE.FogExp2(0x140507, 0.032);
+            renderer.setClearColor(0x140507, 1);
+            ambientLight.intensity = 0.42;
+            hemiLight.intensity = 0.35;
+
+            const segLen = 20;
+            const segCount = 6;
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0x261518, roughness: 0.85 });
+            const wallMat = new THREE.MeshStandardMaterial({ color: 0x4f2329, roughness: 0.82 });
+            const ceilMat = new THREE.MeshStandardMaterial({ color: 0x1b0c0e, roughness: 0.9 });
+            const trimMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+
+            for (let i = 0; i < segCount; i++) {
+                const seg = new THREE.Group();
+                const zPos = -i * segLen;
+                seg.position.z = zPos;
+
+                const fl = new THREE.Mesh(new THREE.PlaneGeometry(7.2, segLen), floorMat);
+                fl.rotation.x = -Math.PI / 2;
+                seg.add(fl);
+
+                const cl = new THREE.Mesh(new THREE.PlaneGeometry(7.2, segLen), ceilMat);
+                cl.rotation.x = Math.PI / 2;
+                cl.position.y = 4.2;
+                seg.add(cl);
+
+                const wl = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.4, segLen), wallMat);
+                wl.position.set(-3.6, 2.2, 0);
+                seg.add(wl);
+
+                const wr = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.4, segLen), wallMat);
+                wr.position.set(3.6, 2.2, 0);
+                seg.add(wr);
+
+                const strip = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 2.2), trimMat);
+                strip.position.set(0, 4.12, 0);
+                seg.add(strip);
+
+                const redLight = new THREE.PointLight(0xff2b2b, 2.2, 18);
+                redLight.position.set(0, 3.6, 0);
+                seg.add(redLight);
+                runner.lights.push(redLight);
+
+                worldGroup.add(seg);
+                runner.segments.push(seg);
+            }
+
+            // Портал EXIT в конце 500м коридора
+            const portalGroup = new THREE.Group();
+            const portalMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            const portalCore = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 4.0), portalMat);
+            portalCore.position.y = 2.0;
+            portalGroup.add(portalCore);
+            const portalLight = new THREE.PointLight(0xffffff, 4.5, 45);
+            portalLight.position.set(0, 2.0, 2.5);
+            portalGroup.add(portalLight);
+            portalGroup.position.set(0, 0, -RUNNER_GOAL);
+            worldGroup.add(portalGroup);
+            runner.portalMesh = portalGroup;
+
+            // Сущность преследует прямо за спиной
+            entity.mesh = buildEntityMesh();
+            entity.mesh.position.set(0, 0, runner.entityGap);
+            worldGroup.add(entity.mesh);
+
+            // Стартовые препятствия
+            for (let i = 0; i < 8; i++) spawnRunnerObstacle();
+
+            levelLabel.textContent = 'ФИНАЛ: ПОБЕГ';
+            objLabel.textContent = 'ДИСТАНЦИЯ: 0/' + RUNNER_GOAL + 'м';
+            showToast('БЕГИ! Прыжок: Space / ПРЫЖОК. Уклоняйся: A/D или свайп!', 4.2);
+        }
+
+        function spawnRunnerObstacle() {
+            if (runner.nextObstacleZ >= RUNNER_GOAL - 22) return;
+            const z = -runner.nextObstacleZ;
+            const lanes = [-1.9, 0, 1.9];
+            const laneX = lanes[Math.floor(Math.random() * lanes.length)];
+            const isLow = Math.random() < 0.52;
+
+            let mesh;
+            if (isLow) {
+                mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(2.15, 0.92, 0.9),
+                    new THREE.MeshStandardMaterial({ color: 0xd99b26, emissive: 0x452b04, roughness: 0.4 })
+                );
+                mesh.position.set(laneX, 0.46, z);
+            } else {
+                mesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.45, 4.1, 1.25),
+                    new THREE.MeshStandardMaterial({ color: 0x261215, emissive: 0x180406, roughness: 0.7 })
+                );
+                mesh.position.set(laneX, 2.05, z);
+            }
+            worldGroup.add(mesh);
+            runner.obstacles.push({
+                mesh,
+                x: laneX,
+                z,
+                halfW: isLow ? 1.05 : 0.75,
+                height: isLow ? 0.92 : 4.1,
+                isLow,
+                hit: false
+            });
+            runner.nextObstacleZ += 16 + Math.random() * 14;
+        }
+
+        function updateRunner(dt) {
+            elapsed += dt;
+            runSeconds += dt;
+            recTimeEl.textContent = formatTime(runSeconds);
+            if (toastTimer > 0) {
+                toastTimer -= dt;
+                if (toastTimer <= 0) toastEl.style.opacity = '0';
+            }
+
+            // Горизонтальное уклонение (клавиатура / стик)
+            let steer = 0;
+            if (keys['KeyA'] || keys['ArrowLeft']) steer -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) steer += 1;
+            if (joystickVec.active) steer += joystickVec.x * 1.25;
+            runner.x = Math.max(-RUNNER_HALF_W, Math.min(RUNNER_HALF_W, runner.x + steer * 8.2 * dt));
+
+            updateJumpPhysics(dt);
+
+            // Скорость и дистанция
+            runner.speed = Math.min(24.0, runner.speed + dt * 0.42);
+            runner.dist += runner.speed * dt;
+            const playerZ = -runner.dist;
+
+            if (runner.hitCooldown > 0) runner.hitCooldown -= dt;
+
+            // Регенерируем сегменты коридора вперёд
+            const segLen = 20;
+            for (const seg of runner.segments) {
+                if (seg.position.z > playerZ + segLen) {
+                    seg.position.z -= segLen * runner.segments.length;
+                }
+            }
+
+            // Спавним новые препятствия
+            while (runner.nextObstacleZ < runner.dist + 95 && runner.nextObstacleZ < RUNNER_GOAL - 22) {
+                spawnRunnerObstacle();
+            }
+
+            // Проверка столкновений
+            for (let i = runner.obstacles.length - 1; i >= 0; i--) {
+                const o = runner.obstacles[i];
+                if (o.z > playerZ + 12) {
+                    worldGroup.remove(o.mesh);
+                    runner.obstacles.splice(i, 1);
+                    continue;
+                }
+                if (!o.hit && runner.hitCooldown <= 0 && Math.abs(o.z - playerZ) < 0.72) {
+                    if (Math.abs(runner.x - o.x) < o.halfW + 0.34) {
+                        if (o.isLow && player.posY >= o.height - 0.18) {
+                            // Успешный прыжок через препятствие!
+                        } else {
+                            o.hit = true;
+                            runner.hitCooldown = 0.85;
+                            runner.speed = Math.max(10.5, runner.speed - 4.2);
+                            runner.entityGap -= 3.9;
+                            screenShake = 0.24;
+                            AudioSys.playTone('sawtooth', 140, 48, 0.22, 0.16);
+                            showToast('Удар! Сущность ближе!', 1.2);
+                        }
+                    }
+                }
+            }
+
+            // Постепенное восстановление отрыва при чистом беге
+            if (runner.entityGap < 11.5) {
+                runner.entityGap += dt * 0.48;
+            }
+
+            if (entity.mesh) {
+                entity.mesh.position.set(runner.x * 0.72, Math.sin(elapsed * 14) * 0.08, playerZ + runner.entityGap);
+                entity.mesh.lookAt(runner.x, 1.5, playerZ);
+                if (entity.mesh.userData.eyeMat) entity.mesh.userData.eyeMat.color.setHex(0xff1e1e);
+            }
+
+            // Если Сущность догнала
+            if (runner.entityGap <= 1.2) {
+                runner.active = false;
+                AudioSys.playCatch();
+                AudioSys.setDanger(0);
+                gameState = 'gameover';
+                statLevel.textContent = 'ПОБЕГ';
+                statObj.textContent = String(totalObjectivesDone);
+                gameoverScreen.classList.remove('hidden');
+                if (document.pointerLockElement === canvas) document.exitPointerLock();
+                return;
+            }
+
+            // Победа у портала 500м!
+            if (runner.dist >= RUNNER_GOAL) {
+                runner.active = false;
+                gameState = 'victory';
+                AudioSys.playDoorOpen();
+                AudioSys.setDanger(0);
+                winTimeEl.textContent = formatTime(runSeconds);
+                winObjEl.textContent = String(totalObjectivesDone);
+                victoryScreen.classList.remove('hidden');
+                if (document.pointerLockElement === canvas) document.exitPointerLock();
+                return;
+            }
+
+            // Мигание аварийного света и опасность
+            const dangerLevel = Math.max(0, Math.min(1, 1 - runner.entityGap / 11.5));
+            dangerPulse.style.opacity = String(0.28 + dangerLevel * 0.65);
+            AudioSys.setDanger(Math.max(0.35, dangerLevel));
+
+            for (const l of runner.lights) {
+                l.intensity = Math.sin(elapsed * 16 + l.position.z) > -0.3 ? 2.4 : 0.7;
+            }
+
+            runner.stepTimer -= dt;
+            if (runner.stepTimer <= 0 && player.onGround) {
+                AudioSys.playStep(true);
+                runner.stepTimer = Math.max(0.16, 0.28 - (runner.speed - 14) * 0.01);
+            }
+
+            if (dangerLevel > 0.2) {
+                heartTimer -= dt;
+                if (heartTimer <= 0) {
+                    AudioSys.playHeartbeat(dangerLevel);
+                    heartTimer = 0.85 - dangerLevel * 0.42;
+                }
+            }
+
+            if (Math.random() < 0.08 + dangerLevel * 0.14) {
+                glitchBar.style.opacity = String(0.35 + Math.random() * 0.45);
+                glitchBar.style.top = (8 + Math.random() * 82) + '%';
+            } else glitchBar.style.opacity = '0';
+
+            const bob = player.onGround ? Math.sin(elapsed * 15) * 0.09 : 0;
+            const shake = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
+            screenShake = Math.max(0, screenShake - dt * 0.6);
+
+            camera.position.set(runner.x + shake, EYE_HEIGHT + player.posY + player.landDip + bob, playerZ);
+            camera.rotation.y = player.yaw;
+            camera.rotation.x = player.pitch * 0.65;
+
+            levelLabel.textContent = 'ФИНАЛ: ПОБЕГ';
+            objLabel.textContent = 'ДИСТАНЦИЯ: ' + Math.min(RUNNER_GOAL, Math.floor(runner.dist)) + '/' + RUNNER_GOAL + 'м';
+        }
+
+        // ============================================================
+        // МУЛЬТИПЛЕЕР: FIRESTORE СИНХРОНИЗАЦИЯ
+        // ============================================================
+        function cleanupMultiplayer() {
+            if (unsubRoom) { unsubRoom(); unsubRoom = null; }
+            if (unsubPlayers) { unsubPlayers(); unsubPlayers = null; }
+            remotePlayers.forEach((entry) => remotePlayersGroup.remove(entry.mesh));
+            remotePlayers.clear();
+            isMultiplayer = false;
+            isHost = false;
+            roomCode = null;
+        }
+
+        async function subscribeToRoom(code) {
+            const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms_' + code, 'meta');
+            const playersCol = collection(db, 'artifacts', appId, 'public', 'data', 'room_players_' + code);
+
+            unsubRoom = onSnapshot(roomRef, (snap) => {
+                if (!snap.exists()) return;
+                const data = snap.data();
+                if (!isHost) {
+                    if (data.level !== level || data.seed !== mazeSeed) {
+                        levelClearScreen.classList.add('hidden');
+                        gameoverScreen.classList.add('hidden');
+                        gameState = 'playing';
+                        initLevel(data.level, data.seed);
+                    }
+                    if (data.entityX !== undefined && data.entityY !== undefined) {
+                        entity.x = data.entityX;
+                        entity.y = data.entityY;
+                        entity.state = data.entityState || 'patrol';
+                    }
+                }
+                if (Array.isArray(data.completedIds)) {
+                    applyCompletedObjectives(data.completedIds);
+                }
+            }, (err) => console.warn('Room listener error:', err));
+
+            unsubPlayers = onSnapshot(playersCol, (snap) => {
+                const alive = new Set();
+                snap.forEach((docSnap) => {
+                    const pid = docSnap.id;
+                    if (pid === userId) return;
+                    alive.add(pid);
+                    const p = docSnap.data();
+                    let entry = remotePlayers.get(pid);
+                    if (!entry) {
+                        const mesh = buildRemotePlayerMesh(p.nick || 'Игрок');
+                        remotePlayersGroup.add(mesh);
+                        entry = { mesh, targetX: p.x, targetY: p.y, targetYaw: p.yaw || 0 };
+                        remotePlayers.set(pid, entry);
+                    }
+                    entry.targetX = p.x;
+                    entry.targetY = p.y;
+                    entry.targetYaw = p.yaw || 0;
+                    if (entry.mesh.userData.cone) entry.mesh.userData.cone.visible = p.lightOn !== false;
+                });
+                remotePlayers.forEach((entry, pid) => {
+                    if (!alive.has(pid)) {
+                        remotePlayersGroup.remove(entry.mesh);
+                        remotePlayers.delete(pid);
+                    }
+                });
+                updateHUD();
+            }, (err) => console.warn('Players listener error:', err));
+        }
+
+        async function createRoom() {
+            mpStatus.textContent = 'Подключение к серверу...';
+            const ok = await firebasePromise;
+            if (!ok || !db) {
+                mpStatus.textContent = 'Сеть недоступна. Нажмите «Играть соло».';
+                return;
+            }
+            cleanupMultiplayer();
+            playerNick = (nickInput.value || '').trim() || 'Сталкер';
+            const code = String(1000 + Math.floor(Math.random() * 9000));
+            const seed = Math.floor(Math.random() * 1000000);
+            try {
+                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms_' + code, 'meta');
+                await setDoc(roomRef, {
+                    hostId: userId,
+                    level: 1,
+                    seed,
+                    completedIds: [],
+                    entityX: 0,
+                    entityY: 0,
+                    entityState: 'patrol',
+                    updatedAt: Date.now()
+                });
+                isMultiplayer = true;
+                isHost = true;
+                roomCode = code;
+                await subscribeToRoom(code);
+                startGameUI();
+                initLevel(1, seed);
+                showToast('Комната создана! Код: ' + code, 4.0);
+            } catch (err) {
+                mpStatus.textContent = 'Не удалось создать комнату.';
+                console.error(err);
+            }
+        }
+
+        async function joinRoom() {
+            const code = (roomCodeInput.value || '').trim();
+            if (!/^\d{4}$/.test(code)) {
+                mpStatus.textContent = 'Введите 4 цифры кода комнаты.';
+                return;
+            }
+            mpStatus.textContent = 'Поиск комнаты ' + code + '...';
+            const ok = await firebasePromise;
+            if (!ok || !db) {
+                mpStatus.textContent = 'Сеть недоступна. Нажмите «Играть соло».';
+                return;
+            }
+            try {
+                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms_' + code, 'meta');
+                const snap = await getDoc(roomRef);
+                if (!snap.exists()) {
+                    mpStatus.textContent = 'Комната ' + code + ' не найдена.';
+                    return;
+                }
+                const data = snap.data();
+                cleanupMultiplayer();
+                playerNick = (nickInput.value || '').trim() || 'Сталкер';
+                isMultiplayer = true;
+                isHost = false;
+                roomCode = code;
+                await subscribeToRoom(code);
+                startGameUI();
+                initLevel(data.level || 1, data.seed || 12345);
+                if (Array.isArray(data.completedIds)) applyCompletedObjectives(data.completedIds);
+                showToast('Вы вошли в комнату ' + code, 3.0);
+            } catch (err) {
+                mpStatus.textContent = 'Ошибка входа в комнату.';
+                console.error(err);
+            }
+        }
+
+        async function pushMultiplayerState() {
+            if (!isMultiplayer || !db || !roomCode || !userId) return;
+            try {
+                const pRef = doc(db, 'artifacts', appId, 'public', 'data', 'room_players_' + roomCode, userId);
+                await setDoc(pRef, {
+                    nick: playerNick,
+                    x: player.x,
+                    y: player.y,
+                    yaw: player.yaw,
+                    lightOn: player.flashlightOn,
+                    updatedAt: Date.now()
+                });
+                if (isHost) {
+                    const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms_' + roomCode, 'meta');
+                    await updateDoc(roomRef, {
+                        entityX: entity.x,
+                        entityY: entity.y,
+                        entityState: entity.state,
+                        updatedAt: Date.now()
+                    });
+                }
+            } catch (e) {}
+        }
+
+        async function pushObjectiveComplete(id) {
+            if (!isMultiplayer || !db || !roomCode) return;
+            try {
+                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms_' + roomCode, 'meta');
+                await updateDoc(roomRef, { completedIds: Array.from(completedIds), updatedAt: Date.now() });
+            } catch (e) {}
+        }
+
+        async function pushNextLevel(nextLvl, nextSeed) {
+            if (!isMultiplayer || !isHost || !db || !roomCode) return;
+            try {
+                const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'rooms_' + roomCode, 'meta');
+                await updateDoc(roomRef, { level: nextLvl, seed: nextSeed, completedIds: [], updatedAt: Date.now() });
+            } catch (e) {}
+        }
+
+        // ============================================================
+        // ОСНОВНОЙ ЦИКЛ ОБНОВЛЕНИЯ
+        // ============================================================
+        function update(dt) {
+            elapsed += dt;
+            runSeconds += dt;
+            recTimeEl.textContent = formatTime(runSeconds);
+
+            if (toastTimer > 0) {
+                toastTimer -= dt;
+                if (toastTimer <= 0) toastEl.style.opacity = '0';
+            }
+
+            // Поворот с клавиатуры (влево/вправо и вверх/вниз)
+            if (keys['ArrowLeft']) player.yaw += 2.25 * dt;
+            if (keys['ArrowRight']) player.yaw -= 2.25 * dt;
+            if (keys['ArrowUp']) player.pitch = Math.min(1.25, player.pitch + 1.65 * dt);
+            if (keys['ArrowDown']) player.pitch = Math.max(-1.25, player.pitch - 1.65 * dt);
+
+            updateJumpPhysics(dt);
+
+            let fwd = 0, strafe = 0;
+            if (keys['KeyW']) fwd += 1;
+            if (keys['KeyS']) fwd -= 1;
+            if (keys['KeyA']) strafe -= 1;
+            if (keys['KeyD']) strafe += 1;
+            if (joystickVec.active) { fwd -= joystickVec.y; strafe += joystickVec.x; }
+
+            const inputMag = Math.hypot(fwd, strafe);
+            player.moving = inputMag > 0.08;
+            const wantsSprint = !!(keys['ShiftLeft'] || keys['ShiftRight'] || mobileSprint);
+            player.sprinting = player.moving && wantsSprint && !player.exhausted && player.stamina > 0;
+
+            if (player.sprinting) {
+                player.stamina = Math.max(0, player.stamina - 22 * dt);
+                if (player.stamina <= 0) player.exhausted = true;
+            } else {
+                player.stamina = Math.min(100, player.stamina + 22 * dt);
+                if (player.exhausted && player.stamina >= 24) player.exhausted = false;
+            }
+
+            if (player.moving) {
+                const forwardX = -Math.sin(player.yaw), forwardZ = -Math.cos(player.yaw);
+                const rightX = Math.cos(player.yaw), rightZ = -Math.sin(player.yaw);
+                const clampedMag = Math.min(1, inputMag);
+                const vx = (forwardX * fwd + rightX * strafe) / inputMag;
+                const vy = (forwardZ * fwd + rightZ * strafe) / inputMag;
+                const speed = (player.sprinting ? 3.25 : 2.05) * clampedMag;
+                moveWithRadius(player, vx * speed * dt, vy * speed * dt, 0.22);
+
+                player.bobPhase += dt * (player.sprinting ? 13 : 8.5) * clampedMag;
+                stepTimer -= dt;
+                if (stepTimer <= 0) {
+                    AudioSys.playStep(player.sprinting);
+                    stepTimer = player.sprinting ? 0.26 : 0.44;
+                }
+            } else stepTimer = 0.08;
+
+            if (player.flashlightOn && player.battery > 0) {
+                player.battery = Math.max(0, player.battery - currentTheme.batteryDrain * dt);
+                if (player.battery <= 0) {
+                    player.flashlightOn = false;
+                    lightBtn.textContent = 'СВЕТ: ВЫКЛ';
+                    AudioSys.playClick();
+                    showToast('Батарея разрядилась!', 2.4);
+                }
+            }
+
+            // Взаимодействие с целями уровня
+            for (const obj of objectives) {
+                if (obj.done) continue;
+                obj.pulse += dt * 3.5;
+                obj.mesh.rotation.y += dt * 1.6;
+                obj.mesh.position.y = 1.08 + Math.sin(obj.pulse) * 0.1;
+                if (Math.hypot(player.x - obj.x, player.y - obj.y) < 0.62) {
+                    obj.done = true;
+                    completedIds.add(obj.id);
+                    totalObjectivesDone++;
+                    worldGroup.remove(obj.mesh);
+                    AudioSys.playObjective();
+                    if (isMultiplayer) pushObjectiveComplete(obj.id);
+                    if (completedIds.size >= currentTheme.objCount) unlockExitDoor();
+                    else showToast(currentTheme.objLabel + ': ' + completedIds.size + '/' + currentTheme.objCount, 1.8);
+                }
+            }
+
+            // Батарейки
+            for (const bat of batteries) {
+                if (bat.collected) continue;
+                bat.pulse += dt * 3.2;
+                bat.mesh.rotation.y += dt * 1.4;
+                bat.mesh.position.y = 0.95 + Math.sin(bat.pulse) * 0.09;
+                if (Math.hypot(player.x - bat.x, player.y - bat.y) < 0.56) {
+                    bat.collected = true;
+                    worldGroup.remove(bat.mesh);
+                    player.battery = Math.min(100, player.battery + 48);
+                    if (!player.flashlightOn) {
+                        player.flashlightOn = true;
+                        lightBtn.textContent = 'СВЕТ: ВКЛ';
+                    }
+                    AudioSys.playBattery();
+                    showToast('Батарейка (+48%)', 1.6);
+                }
+            }
+
+            // Переход через дверь EXIT
+            if (exitCell.open && Math.hypot(player.x - (exitCell.doorC + 0.5), player.y - (exitCell.doorR + 0.5)) < 1.28) {
+                AudioSys.playDoorOpen();
+                AudioSys.setDanger(0);
+                if (isMultiplayer && isHost) {
+                    const nextSeed = Math.floor(Math.random() * 1000000);
+                    pushNextLevel(level + 1, nextSeed);
+                    initLevel(level + 1, nextSeed);
+                } else if (!isMultiplayer) {
+                    gameState = 'levelclear';
+                    levelClearText.textContent = 'Уровень ' + level + ' пройден! Далее: уровень ' + (level + 1) + '.';
+                    levelClearScreen.classList.remove('hidden');
+                    if (document.pointerLockElement === canvas) document.exitPointerLock();
+                    return;
+                } else {
+                    showToast('Ждём перехода хоста на следующий уровень...', 2.0);
+                }
+            }
+
+            // ИИ Сущности (ПОНЕРФЛЕН: честный и убегаемый)
+            entity.pulse += dt * 4.2;
+            const distToPlayer = Math.hypot(player.x - entity.x, player.y - entity.y);
+
+            if (!isMultiplayer || isHost) {
+                const detectDist = player.flashlightOn ? 3.8 : 1.9;
+                const canSee = distToPlayer < detectDist && hasLineOfSight(entity.x, entity.y, player.x, player.y);
+
+                if (canSee || (player.sprinting && distToPlayer < 3.0)) {
+                    entity.state = 'chase';
+                    entity.target = { x: player.x, y: player.y };
+                    entity.loseSightTimer = 2.6;
+                } else if (entity.state === 'chase') {
+                    entity.loseSightTimer -= dt;
+                    if (entity.loseSightTimer <= 0 || distToPlayer > 5.8) {
+                        entity.state = 'patrol';
+                        entity.target = pickRandomOpenTarget();
+                    }
+                }
+
+                if (!entity.target || Math.hypot(entity.target.x - entity.x, entity.target.y - entity.y) < 0.45) {
+                    entity.target = pickRandomOpenTarget();
+                }
+
+                const eSpeed = entity.state === 'chase' ? 1.15 + level * 0.08 : 0.68 + level * 0.05;
+                const ex = entity.target.x - entity.x, ey = entity.target.y - entity.y;
+                const em = Math.hypot(ex, ey) || 1;
+                const prevX = entity.x, prevY = entity.y;
+                moveWithRadius(entity, (ex / em) * eSpeed * dt, (ey / em) * eSpeed * dt, 0.24);
+                if (Math.hypot(entity.x - prevX, entity.y - prevY) < 0.003 && entity.state === 'patrol') {
+                    entity.target = pickRandomOpenTarget();
+                }
+            }
+
+            if (entity.mesh) {
+                entity.mesh.position.set(entity.x * CELL_SIZE, Math.sin(entity.pulse * 2) * 0.06, entity.y * CELL_SIZE);
+                entity.mesh.lookAt(player.x * CELL_SIZE, 0, player.y * CELL_SIZE);
+                if (entity.mesh.userData.eyeMat) {
+                    entity.mesh.userData.eyeMat.color.setHex(entity.state === 'chase' ? 0xff2424 : 0xff9944);
+                }
+            }
+
+            if (distToPlayer < 0.46) {
+                AudioSys.playCatch();
+                AudioSys.setDanger(0);
+                gameState = 'gameover';
+                statLevel.textContent = String(level);
+                statObj.textContent = String(totalObjectivesDone);
+                gameoverScreen.classList.remove('hidden');
+                if (document.pointerLockElement === canvas) document.exitPointerLock();
+                return;
+            }
+
+            // Интерполяция других игроков
+            remotePlayers.forEach((entry) => {
+                entry.mesh.position.x += (entry.targetX * CELL_SIZE - entry.mesh.position.x) * Math.min(1, dt * 10);
+                entry.mesh.position.z += (entry.targetY * CELL_SIZE - entry.mesh.position.z) * Math.min(1, dt * 10);
+                entry.mesh.rotation.y = entry.targetYaw;
+            });
+
+            // Атмосфера и опасность
+            const dangerLevel = Math.max(0, Math.min(1, 1 - distToPlayer / 5.5));
+            dangerPulse.style.opacity = String(dangerLevel * 0.78);
+            screenShake = dangerLevel * 0.05;
+            AudioSys.setDanger(dangerLevel);
+
+            ambientFlickerMult = currentTheme.flickerAmbient && Math.sin(elapsed * 2.1) > 0.75 && Math.random() < 0.1 ? 0.56 : 1;
+            ambientLight.intensity = currentTheme.ambientIntensity * ambientFlickerMult;
+
+            if ((dangerLevel > 0.42 && Math.random() < dangerLevel * 0.2) || (currentTheme.glitchAmbient && Math.random() < 0.035)) {
+                glitchBar.style.opacity = String(0.32 + Math.random() * 0.4);
+                glitchBar.style.top = (10 + Math.random() * 80) + '%';
+            } else glitchBar.style.opacity = '0';
+
+            if (!player.flashlightOn || player.battery <= 0) flashlightFlicker = 0;
+            else if (dangerLevel > 0.3 || player.battery < 22) flashlightFlicker = Math.random() < 0.12 ? 0.2 : 1;
+            else flashlightFlicker = 0.96 + Math.sin(elapsed * 18) * 0.04;
+            flashlight.intensity = 3.2 * flashlightFlicker;
+
+            if (dangerLevel > 0.1) {
+                heartTimer -= dt;
+                if (heartTimer <= 0) {
+                    AudioSys.playHeartbeat(dangerLevel);
+                    heartTimer = 1.15 - dangerLevel * 0.65;
+                }
+            }
+
+            const bobOffset = player.moving && player.onGround ? Math.sin(player.bobPhase) * (player.sprinting ? 0.09 : 0.05) : 0;
+            const shakeY = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
+            camera.position.set(player.x * CELL_SIZE, EYE_HEIGHT + player.posY + player.landDip + bobOffset + shakeY, player.y * CELL_SIZE);
+            camera.rotation.y = player.yaw;
+            camera.rotation.x = player.pitch;
+
+            if (isMultiplayer) {
+                syncTimer -= dt;
+                if (syncTimer <= 0) {
+                    syncTimer = 0.14;
+                    pushMultiplayerState();
+                }
+            }
+
+            updateHUD();
+        }
+
+        function loop(now) {
+            const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+            lastTime = now;
+            if (gameState === 'playing') update(dt);
+            else if (gameState === 'runner') updateRunner(dt);
+            renderer.render(scene, camera);
+            requestAnimationFrame(loop);
+        }
+
+        // ============================================================
+        // ВВОД: КЛАВИАТУРА, МЫШЬ, СТИК И СВАЙП (ВВЕРХ/ВНИЗ/ВЛЕВО/ВПРАВО)
+        // ============================================================
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (e.code === 'Space' && (gameState === 'playing' || gameState === 'runner')) {
+                e.preventDefault();
+                triggerJump();
+            } else if (e.code === 'KeyF' && (gameState === 'playing' || gameState === 'paused' || gameState === 'runner')) {
+                e.preventDefault();
+                toggleFlashlight();
+            } else if (e.code === 'KeyP' || e.code === 'Escape') {
+                if (gameState === 'playing' || gameState === 'paused') togglePause();
+            }
+        });
+        window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (gameState !== 'playing') return;
+            mouseDragging = true; mouseLastX = e.clientX; mouseLastY = e.clientY;
+            if (canvas.requestPointerLock) {
+                try { const res = canvas.requestPointerLock(); if (res && res.catch) res.catch(() => {}); } catch (err) {}
+            }
+        });
+        window.addEventListener('mouseup', () => { mouseDragging = false; });
+        window.addEventListener('mousemove', (e) => {
+            if (gameState !== 'playing') return;
+            if (document.pointerLockElement === canvas) {
+                player.yaw -= e.movementX * 0.0026;
+                player.pitch = Math.max(-1.25, Math.min(1.25, player.pitch - e.movementY * 0.0024));
+            } else if (mouseDragging) {
+                const dx = e.clientX - mouseLastX, dy = e.clientY - mouseLastY;
+                mouseLastX = e.clientX; mouseLastY = e.clientY;
+                player.yaw -= dx * 0.0055;
+                player.pitch = Math.max(-1.25, Math.min(1.25, player.pitch - dy * 0.005));
+            }
+        });
+
+        const joyZone = document.getElementById('joystick-zone');
+        const joyKnob = document.getElementById('joystick-knob');
+        const JOY_RADIUS = 36;
+
+        function updateJoystick(cx0, cy0) {
+            const rect = joyZone.getBoundingClientRect();
+            let dx = cx0 - (rect.left + rect.width / 2);
+            let dy = cy0 - (rect.top + rect.height / 2);
+            const dist = Math.hypot(dx, dy);
+            if (dist > JOY_RADIUS) { dx = (dx / dist) * JOY_RADIUS; dy = (dy / dist) * JOY_RADIUS; }
+            joystickVec.x = dx / JOY_RADIUS; joystickVec.y = dy / JOY_RADIUS;
+            joyKnob.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
+        }
+
+        function resetJoystick() {
+            joystickVec.active = false; joystickVec.id = null;
+            joystickVec.x = 0; joystickVec.y = 0;
+            joyKnob.style.transform = 'translate(0px, 0px)';
+        }
+
+        joyZone.addEventListener('touchstart', (e) => {
+            if (joystickVec.active) return;
+            const t = e.changedTouches[0];
+            joystickVec.active = true; joystickVec.id = t.identifier;
+            updateJoystick(t.clientX, t.clientY); e.preventDefault();
+        }, { passive: false });
+
+        joyZone.addEventListener('touchmove', (e) => {
+            for (const t of e.changedTouches) {
+                if (t.identifier === joystickVec.id) { updateJoystick(t.clientX, t.clientY); e.preventDefault(); break; }
+            }
+        }, { passive: false });
+
+        joyZone.addEventListener('touchend', (e) => {
+            for (const t of e.changedTouches) if (t.identifier === joystickVec.id) resetJoystick();
+        });
+        joyZone.addEventListener('touchcancel', resetJoystick);
+
+        canvas.addEventListener('touchstart', (e) => {
+            if (gameState !== 'playing' && gameState !== 'runner') return;
+            for (const t of e.changedTouches) {
+                if (swipeLookId === null && t.identifier !== joystickVec.id) {
+                    swipeLookId = t.identifier; swipeLastX = t.clientX; swipeLastY = t.clientY; e.preventDefault(); break;
+                }
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('touchmove', (e) => {
+            if (gameState !== 'playing' && gameState !== 'runner') return;
+            for (const t of e.changedTouches) {
+                if (t.identifier === swipeLookId) {
+                    const dx = t.clientX - swipeLastX, dy = t.clientY - swipeLastY;
+                    swipeLastX = t.clientX; swipeLastY = t.clientY;
+                    if (gameState === 'runner') {
+                        runner.x = Math.max(-RUNNER_HALF_W, Math.min(RUNNER_HALF_W, runner.x + dx * 0.018));
+                    } else {
+                        player.yaw -= dx * 0.0065;
+                        player.pitch = Math.max(-1.25, Math.min(1.25, player.pitch - dy * 0.0058));
+                    }
+                    e.preventDefault(); break;
+                }
+            }
+        }, { passive: false });
+
+        function endSwipeLook(e) {
+            for (const t of e.changedTouches) if (t.identifier === swipeLookId) swipeLookId = null;
+        }
+        canvas.addEventListener('touchend', endSwipeLook);
+        canvas.addEventListener('touchcancel', endSwipeLook);
+
+        const mobSprintBtn = document.getElementById('btn-mob-sprint');
+        mobSprintBtn.addEventListener('touchstart', (e) => { e.preventDefault(); mobileSprint = true; mobSprintBtn.classList.add('active'); }, { passive: false });
+        mobSprintBtn.addEventListener('touchend', (e) => { e.preventDefault(); mobileSprint = false; mobSprintBtn.classList.remove('active'); }, { passive: false });
+        mobSprintBtn.addEventListener('touchcancel', () => { mobileSprint = false; mobSprintBtn.classList.remove('active'); });
+
+        // Надёжная привязка click + touchend с защитой от двойного срабатывания
+        function bindReliableButton(el, handler) {
+            if (!el) return;
+            let lastFire = 0;
+            const invoke = (e) => {
+                const now = Date.now();
+                if (now - lastFire < 220) return;
+                lastFire = now;
+                if (e && e.type === 'touchend') e.preventDefault();
+                handler(e);
+            };
+            el.addEventListener('click', invoke);
+            el.addEventListener('touchend', invoke, { passive: false });
+        }
+
+        bindReliableButton(document.getElementById('btn-mob-light'), () => { if (gameState === 'playing' || gameState === 'runner') toggleFlashlight(); });
+        bindReliableButton(document.getElementById('btn-mob-jump'), () => triggerJump());
+        bindReliableButton(lightBtn, () => { if (gameState === 'playing' || gameState === 'paused' || gameState === 'runner') toggleFlashlight(); });
+        bindReliableButton(soundBtn, () => { AudioSys.init(); AudioSys.toggle(); });
+        bindReliableButton(pauseBtn, togglePause);
+
+        function startGameUI() {
+            AudioSys.init();
+            startScreen.classList.add('hidden');
+            pauseScreen.classList.add('hidden');
+            levelClearScreen.classList.add('hidden');
+            gameoverScreen.classList.add('hidden');
+            victoryScreen.classList.add('hidden');
+            runner.active = false;
+            totalObjectivesDone = 0;
+            runSeconds = 0;
+            gameState = 'playing';
+        }
+
+        bindReliableButton(soloBtn, () => {
+            cleanupMultiplayer();
+            playerNick = (nickInput.value || '').trim() || 'Сталкер';
+            startGameUI();
+            initLevel(1);
+        });
+
+        bindReliableButton(createRoomBtn, createRoom);
+        bindReliableButton(joinRoomBtn, joinRoom);
+
+        bindReliableButton(restartBtn, () => {
+            if (isMultiplayer && isHost) {
+                const nextSeed = Math.floor(Math.random() * 1000000);
+                pushNextLevel(1, nextSeed);
+                startGameUI();
+                initLevel(1, nextSeed);
+            } else {
+                startGameUI();
+                initLevel(1, isMultiplayer ? mazeSeed : undefined);
+            }
+        });
+
+        bindReliableButton(retryBtn, () => {
+            startGameUI();
+            initLevel(level, isMultiplayer ? mazeSeed : undefined);
+        });
+
+        bindReliableButton(resumeBtn, togglePause);
+
+        bindReliableButton(nextLevelBtn, () => {
+            levelClearScreen.classList.add('hidden');
+            if (level >= 4) {
+                startChaseRunner();
+            } else {
+                gameState = 'playing';
+                initLevel(level + 1);
+            }
+        });
+
+        bindReliableButton(winReplayBtn, () => {
+            startGameUI();
+            initLevel(1);
+        });
+
+        bindReliableButton(winRunnerBtn, () => {
+            victoryScreen.classList.add('hidden');
+            startChaseRunner();
+        });
+
+        window.onload = function () {
+            initLevel(1);
+            lastTime = performance.now();
+            requestAnimationFrame(loop);
+        };
+    </script>
+</body>
+</html>
